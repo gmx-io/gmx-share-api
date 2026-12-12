@@ -16,12 +16,19 @@ const REWARDS_SEO = {
     "Your trading fees come back in esGMX and GT. Every 1x returns 12% of your fees.",
 }
 
+const WRAPPED_SEO = {
+  title: "GMX Wrapped 2026: My year of trading on GMX",
+  description:
+    "See how my 2026 on GMX went, then open your own GMX Wrapped 2026.",
+}
+
 function handler(req, res) {
   const query = req.query ?? {}
   const id = sanitizeId(query.id)
   const ref = sanitizeRef(query.ref)
   const isRewards = query.page === "rewards"
-  const seo = isRewards ? REWARDS_SEO : SEO
+  const isWrapped = query.page === "wrapped"
+  const seo = isRewards ? REWARDS_SEO : isWrapped ? WRAPPED_SEO : SEO
   const shortDescription = seo.shortDescription ?? seo.description
   const imageUrl = id
     ? `https://res.cloudinary.com/gmx/image/upload/gmx/${id}.jpg`
@@ -30,16 +37,21 @@ function handler(req, res) {
   const imageAlt = id
     ? isRewards
       ? "GMX Rewards referral card"
-      : "GMX trading share card"
+      : isWrapped
+        ? "GMX Wrapped 2026 card"
+        : "GMX trading share card"
     : "GMX decentralized perpetual exchange"
   const shareUrl = new URL("https://share.gmx.io/api/s")
   if (id) shareUrl.searchParams.set("id", id)
   if (ref) shareUrl.searchParams.set("ref", ref)
   if (isRewards) shareUrl.searchParams.set("page", "rewards")
+  if (isWrapped) shareUrl.searchParams.set("page", "wrapped")
 
   const rootRedirectURL = isRewards
     ? "https://gmx.io/rewards"
-    : "https://app.gmx.io/#/trade"
+    : isWrapped
+      ? "https://app.gmx.io/wrapped"
+      : "https://app.gmx.io/#/trade"
   const referralParameter = ref ? `?ref=${ref}` : ""
   const redirectUrl = rootRedirectURL + referralParameter
   const scriptRedirectUrl = JSON.stringify(redirectUrl).replace(/</g, "\\u003c")

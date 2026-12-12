@@ -16,6 +16,30 @@ const REWARDS = {
   shortDescription:
     "Your trading fees come back in esGMX and GT. Every 1x returns 12% of your fees.",
 }
+const WRAPPED = {
+  title: "GMX Wrapped 2026: My year of trading on GMX",
+  description:
+    "See how my 2026 on GMX went, then open your own GMX Wrapped 2026.",
+}
+const PAGES = {
+  Trade: {
+    seo: TRADE,
+    imageAlt: "GMX trading share card",
+    destination: "https://app.gmx.io/#/trade",
+  },
+  Rewards: {
+    page: "rewards",
+    seo: REWARDS,
+    imageAlt: "GMX Rewards referral card",
+    destination: "https://gmx.io/rewards",
+  },
+  Wrapped: {
+    page: "wrapped",
+    seo: WRAPPED,
+    imageAlt: "GMX Wrapped 2026 card",
+    destination: "https://app.gmx.io/wrapped",
+  },
+}
 const FALLBACK_IMAGE = "https://gmx.io/og.png"
 const UPLOADED_IMAGE =
   "https://res.cloudinary.com/gmx/image/upload/gmx/Card42.jpg"
@@ -29,7 +53,7 @@ async function renderShare(query, headers = {}) {
 function assertPage(
   response,
   {
-    rewards = false,
+    seo = TRADE,
     imageUrl = FALLBACK_IMAGE,
     imageType = "image/png",
     imageAlt = "GMX decentralized perpetual exchange",
@@ -58,7 +82,6 @@ function assertPage(
     metadata.set(name, tag.match(/content="([^"]*)"/)?.[1])
   }
 
-  const seo = rewards ? REWARDS : TRADE
   assert.equal(head.match(/<title>(.*?)<\/title>/)?.[1], seo.title)
   const expected = {
     title: seo.title,
@@ -108,7 +131,7 @@ test("Rewards image links expose the approved copy and referral in raw HTML", as
     page: "rewards",
   })
   assertPage(response, {
-    rewards: true,
+    seo: REWARDS,
     imageUrl: UPLOADED_IMAGE,
     imageType: "image/jpeg",
     imageAlt: "GMX Rewards referral card",
@@ -118,15 +141,36 @@ test("Rewards image links expose the approved copy and referral in raw HTML", as
   })
 })
 
+test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped page with the referral", async () => {
+  const response = await renderShare({
+    id: "Card42",
+    ref: "MiXeD_Code",
+    page: "wrapped",
+  })
+  assertPage(response, {
+    seo: WRAPPED,
+    imageUrl: UPLOADED_IMAGE,
+    imageType: "image/jpeg",
+    imageAlt: "GMX Wrapped 2026 card",
+    canonicalUrl:
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=wrapped",
+    redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
+  })
+})
+
 test("existing image links and unknown or ambiguous pages retain Trade behavior", async () => {
   for (const page of [
     undefined,
     "unknown",
     "Rewards",
     "rewards ",
+    "Wrapped",
+    "wrapped ",
     ["rewards"],
+    ["wrapped"],
     ["rewards", "rewards"],
     ["rewards", "trade"],
+    ["wrapped", "rewards"],
     { value: "rewards" },
     42,
     null,
@@ -146,13 +190,12 @@ test("existing image links and unknown or ambiguous pages retain Trade behavior"
   }
 })
 
-for (const rewards of [false, true]) {
-  const page = rewards ? "rewards" : undefined
-  const destination = rewards
-    ? "https://gmx.io/rewards"
-    : "https://app.gmx.io/#/trade"
+for (const [name, { page, seo, imageAlt, destination }] of Object.entries(
+  PAGES,
+)) {
+  const pageQuery = page ? `page=${page}` : ""
 
-  test(`${rewards ? "Rewards" : "Trade"} uses the PNG fallback for every unusable ID`, async () => {
+  test(`${name} uses the PNG fallback for every unusable ID`, async () => {
     for (const id of [
       undefined,
       "",
@@ -166,16 +209,16 @@ for (const rewards of [false, true]) {
       "_-/<>?\"'& \n",
     ]) {
       assertPage(await renderShare({ id, page, ref: "MiXeD_Code" }), {
-        rewards,
-        canonicalUrl: rewards
-          ? "https://share.gmx.io/api/s?ref=MiXeD_Code&amp;page=rewards"
-          : "https://share.gmx.io/api/s?ref=MiXeD_Code",
+        seo,
+        canonicalUrl: `https://share.gmx.io/api/s?ref=MiXeD_Code${
+          pageQuery && `&amp;${pageQuery}`
+        }`,
         redirectUrl: `${destination}?ref=MiXeD_Code`,
       })
     }
   })
 
-  test(`${rewards ? "Rewards" : "Trade"} omits unusable referral parameters with and without images`, async () => {
+  test(`${name} omits unusable referral parameters with and without images`, async () => {
     for (const ref of [
       undefined,
       "",
@@ -190,23 +233,13 @@ for (const rewards of [false, true]) {
     ]) {
       for (const id of [undefined, "Card42"]) {
         assertPage(await renderShare({ id, ref, page }), {
-          rewards,
+          seo,
           ...(id
-            ? {
-                imageUrl: UPLOADED_IMAGE,
-                imageType: "image/jpeg",
-                imageAlt: rewards
-                  ? "GMX Rewards referral card"
-                  : "GMX trading share card",
-              }
+            ? { imageUrl: UPLOADED_IMAGE, imageType: "image/jpeg", imageAlt }
             : {}),
           canonicalUrl: id
-            ? rewards
-              ? "https://share.gmx.io/api/s?id=Card42&amp;page=rewards"
-              : "https://share.gmx.io/api/s?id=Card42"
-            : rewards
-              ? "https://share.gmx.io/api/s?page=rewards"
-              : "https://share.gmx.io/api/s",
+            ? `https://share.gmx.io/api/s?id=Card42${pageQuery && `&amp;${pageQuery}`}`
+            : `https://share.gmx.io/api/s${pageQuery && `?${pageQuery}`}`,
           redirectUrl: destination,
         })
       }
@@ -249,7 +282,7 @@ test("crawler metadata is public even with an unrelated Origin", async () => {
       { origin: "https://crawler.example" },
     ),
     {
-      rewards: true,
+      seo: REWARDS,
       canonicalUrl: "https://share.gmx.io/api/s?page=rewards",
       redirectUrl: "https://gmx.io/rewards",
     },
