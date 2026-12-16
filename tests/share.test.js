@@ -161,7 +161,7 @@ test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped pa
   })
 })
 
-test("Wrapped dare links pass the shared card, guess score and trader type to the Wrapped page", async () => {
+test("Wrapped dare links pass the shared card, guess score, trader type and utm_source to the Wrapped page", async () => {
   const response = await renderShare({
     id: "Card42",
     ref: "MiXeD_Code",
@@ -169,6 +169,7 @@ test("Wrapped dare links pass the shared card, guess score and trader type to th
     card: "closing",
     score: "3-5",
     type: "nightOwl",
+    utm_source: "wrapped2026",
   })
   assertPage(response, {
     seo: WRAPPED,
@@ -178,8 +179,40 @@ test("Wrapped dare links pass the shared card, guess score and trader type to th
     canonicalUrl:
       "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=wrapped&amp;card=closing&amp;score=3-5&amp;type=nightOwl",
     redirectUrl:
-      "https://app.gmx.io/wrapped?ref=MiXeD_Code&card=closing&score=3-5&type=nightOwl",
+      "https://app.gmx.io/wrapped?ref=MiXeD_Code&card=closing&score=3-5&type=nightOwl&utm_source=wrapped2026",
   })
+})
+
+test("Wrapped links forward utm_source only when it is exactly wrapped2026", async () => {
+  for (const utm_source of [
+    "Wrapped2026",
+    "wrapped2026 ",
+    "wrapped2026\n",
+    "wrapped2027",
+    "wrapped",
+    "",
+    ["wrapped2026"],
+    ["wrapped2026", "wrapped2026"],
+    { value: "wrapped2026" },
+  ]) {
+    assertPage(
+      await renderShare({ ref: "MiXeD_Code", page: "wrapped", utm_source }),
+      {
+        seo: WRAPPED,
+        canonicalUrl:
+          "https://share.gmx.io/api/s?ref=MiXeD_Code&amp;page=wrapped",
+        redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
+      },
+    )
+  }
+  assertPage(
+    await renderShare({ page: "wrapped", utm_source: "wrapped2026" }),
+    {
+      seo: WRAPPED,
+      canonicalUrl: "https://share.gmx.io/api/s?page=wrapped",
+      redirectUrl: "https://app.gmx.io/wrapped?utm_source=wrapped2026",
+    },
+  )
 })
 
 test("Wrapped links drop unusable cards, scores and trader types", async () => {
@@ -235,7 +268,7 @@ test("Wrapped scores pass from 0 of 5 to 5 of 5 without leading zeros", async ()
   }
 })
 
-test("Trade and Rewards links ignore Wrapped card, score and trader type", async () => {
+test("Trade and Rewards links ignore Wrapped card, score, trader type and utm_source", async () => {
   for (const [page, redirectUrl, canonicalUrl] of [
     [
       undefined,
@@ -255,6 +288,7 @@ test("Trade and Rewards links ignore Wrapped card, score and trader type", async
       card: "closing",
       score: "3-5",
       type: "nightOwl",
+      utm_source: "wrapped2026",
     })
     assertPage(response, {
       seo: page ? REWARDS : TRADE,

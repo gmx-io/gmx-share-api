@@ -44,6 +44,10 @@ const PAGES = {
       score: sanitizeScore(query.score),
       type: sanitizeWrappedKey(query.type),
     }),
+    // the app stores utm_source for analytics; kept out of og:url
+    getTrackingParams: (query) => ({
+      utm_source: query.utm_source === "wrapped2026" ? "wrapped2026" : "",
+    }),
   },
 }
 
@@ -75,6 +79,11 @@ function handler(req, res) {
     if (!value) continue
     shareUrl.searchParams.set(name, value)
     redirectParams.set(name, value)
+  }
+  for (const [name, value] of Object.entries(
+    page.getTrackingParams?.(query) ?? {},
+  )) {
+    if (value) redirectParams.set(name, value)
   }
   const redirectQuery = redirectParams.toString()
   const redirectUrl =
