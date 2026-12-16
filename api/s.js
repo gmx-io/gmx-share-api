@@ -1,59 +1,84 @@
 import allowCors from "../utils/allowCors.js"
 import escapeHtml from "../utils/escapeHtml.js"
-import { sanitizeId, sanitizeRef } from "../utils/sanitizeInput.js"
+import {
+  sanitizeId,
+  sanitizeRef,
+  sanitizeScore,
+  sanitizeWrappedKey,
+} from "../utils/sanitizeInput.js"
 
-const SEO = {
-  description:
-    "Trade spot or perpetual BTC, ETH, AVAX and other top cryptocurrencies with up to 50x leverage directly from your wallet on Arbitrum and Avalanche.",
-  title: "GMX | Decentralized Perpetual Exchange",
+const TRADE_PAGE = {
+  seo: {
+    description:
+      "Trade spot or perpetual BTC, ETH, AVAX and other top cryptocurrencies with up to 50x leverage directly from your wallet on Arbitrum and Avalanche.",
+    title: "GMX | Decentralized Perpetual Exchange",
+  },
+  imageAlt: "GMX trading share card",
+  destination: "https://app.gmx.io/#/trade",
 }
 
-const REWARDS_SEO = {
-  title: "GMX Season 1: Your perp trading fees come back to you",
-  description:
-    "Trade on GMX and a share of your fees comes back in esGMX and GT. Every 1x returns 12% of your fees. Staking, volume and boosts raise your multiplier.",
-  shortDescription:
-    "Your trading fees come back in esGMX and GT. Every 1x returns 12% of your fees.",
-}
-
-const WRAPPED_SEO = {
-  title: "GMX Wrapped 2026: My year of trading on GMX",
-  description:
-    "See how my 2026 on GMX went, then open your own GMX Wrapped 2026.",
+// keyed by the exact `page` value; anything else gets the Trade page
+const PAGES = {
+  rewards: {
+    seo: {
+      title: "GMX Season 1: Your perp trading fees come back to you",
+      description:
+        "Trade on GMX and a share of your fees comes back in esGMX and GT. Every 1x returns 12% of your fees. Staking, volume and boosts raise your multiplier.",
+      shortDescription:
+        "Your trading fees come back in esGMX and GT. Every 1x returns 12% of your fees.",
+    },
+    imageAlt: "GMX Rewards referral card",
+    destination: "https://gmx.io/rewards",
+  },
+  wrapped: {
+    seo: {
+      title: "GMX Wrapped 2026: My year of trading on GMX",
+      description:
+        "See how my 2026 on GMX went, then open your own GMX Wrapped 2026.",
+    },
+    imageAlt: "GMX Wrapped 2026 card",
+    destination: "https://app.gmx.io/wrapped",
+    // the shared card and the dare for the Wrapped page a friend lands on
+    getParams: (query) => ({
+      card: sanitizeWrappedKey(query.card),
+      score: sanitizeScore(query.score),
+      type: sanitizeWrappedKey(query.type),
+    }),
+  },
 }
 
 function handler(req, res) {
   const query = req.query ?? {}
   const id = sanitizeId(query.id)
   const ref = sanitizeRef(query.ref)
-  const isRewards = query.page === "rewards"
-  const isWrapped = query.page === "wrapped"
-  const seo = isRewards ? REWARDS_SEO : isWrapped ? WRAPPED_SEO : SEO
+  const pageName =
+    typeof query.page === "string" && Object.hasOwn(PAGES, query.page)
+      ? query.page
+      : undefined
+  const page = pageName ? PAGES[pageName] : TRADE_PAGE
+  const { seo } = page
   const shortDescription = seo.shortDescription ?? seo.description
   const imageUrl = id
     ? `https://res.cloudinary.com/gmx/image/upload/gmx/${id}.jpg`
     : "https://gmx.io/og.png"
   const imageType = id ? "image/jpeg" : "image/png"
-  const imageAlt = id
-    ? isRewards
-      ? "GMX Rewards referral card"
-      : isWrapped
-        ? "GMX Wrapped 2026 card"
-        : "GMX trading share card"
-    : "GMX decentralized perpetual exchange"
+  const imageAlt = id ? page.imageAlt : "GMX decentralized perpetual exchange"
   const shareUrl = new URL("https://share.gmx.io/api/s")
   if (id) shareUrl.searchParams.set("id", id)
   if (ref) shareUrl.searchParams.set("ref", ref)
-  if (isRewards) shareUrl.searchParams.set("page", "rewards")
-  if (isWrapped) shareUrl.searchParams.set("page", "wrapped")
+  if (pageName) shareUrl.searchParams.set("page", pageName)
 
-  const rootRedirectURL = isRewards
-    ? "https://gmx.io/rewards"
-    : isWrapped
-      ? "https://app.gmx.io/wrapped"
-      : "https://app.gmx.io/#/trade"
-  const referralParameter = ref ? `?ref=${ref}` : ""
-  const redirectUrl = rootRedirectURL + referralParameter
+  // joined as a string: new URL() would move ?ref in front of the #/trade hash
+  const redirectParams = new URLSearchParams()
+  if (ref) redirectParams.set("ref", ref)
+  for (const [name, value] of Object.entries(page.getParams?.(query) ?? {})) {
+    if (!value) continue
+    shareUrl.searchParams.set(name, value)
+    redirectParams.set(name, value)
+  }
+  const redirectQuery = redirectParams.toString()
+  const redirectUrl =
+    page.destination + (redirectQuery ? `?${redirectQuery}` : "")
   const scriptRedirectUrl = JSON.stringify(redirectUrl).replace(/</g, "\\u003c")
   const html = `
     <!doctype html>

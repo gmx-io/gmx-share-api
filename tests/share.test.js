@@ -121,7 +121,10 @@ function assertPage(
   })
   assert.equal(scheduled, true)
   assert.equal(window.location.href, redirectUrl)
-  assert.equal(html.match(/<noscript>\s*<a href="([^"]+)"/)?.[1], redirectUrl)
+  assert.equal(
+    html.match(/<noscript>\s*<a href="([^"]+)"/)?.[1],
+    redirectUrl.replace(/&/g, "&amp;"),
+  )
 }
 
 test("Rewards image links expose the approved copy and referral in raw HTML", async () => {
@@ -158,6 +161,112 @@ test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped pa
   })
 })
 
+test("Wrapped dare links pass the shared card, guess score and trader type to the Wrapped page", async () => {
+  const response = await renderShare({
+    id: "Card42",
+    ref: "MiXeD_Code",
+    page: "wrapped",
+    card: "closing",
+    score: "3-5",
+    type: "nightOwl",
+  })
+  assertPage(response, {
+    seo: WRAPPED,
+    imageUrl: UPLOADED_IMAGE,
+    imageType: "image/jpeg",
+    imageAlt: "GMX Wrapped 2026 card",
+    canonicalUrl:
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=wrapped&amp;card=closing&amp;score=3-5&amp;type=nightOwl",
+    redirectUrl:
+      "https://app.gmx.io/wrapped?ref=MiXeD_Code&card=closing&score=3-5&type=nightOwl",
+  })
+})
+
+test("Wrapped links drop unusable cards, scores and trader types", async () => {
+  for (const [value, score] of [
+    [undefined, undefined],
+    ["", ""],
+    [null, null],
+    [["closing"], ["3-5"]],
+    [
+      ["closing", "volume"],
+      ["3-5", "1-5"],
+    ],
+    [{}, {}],
+    [42, 35],
+    ["Night Owl", "6-5"],
+    ["win-rate", "3-0"],
+    ["closing\n", "3-5\n"],
+    ["closing<script>", "3 of 5"],
+    ["a".repeat(33), "6-6"],
+    ["closing&ref=EVIL", "3-5&ref=EVIL"],
+  ]) {
+    assertPage(
+      await renderShare({
+        id: "Card42",
+        page: "wrapped",
+        card: value,
+        score,
+        type: value,
+      }),
+      {
+        seo: WRAPPED,
+        imageUrl: UPLOADED_IMAGE,
+        imageType: "image/jpeg",
+        imageAlt: "GMX Wrapped 2026 card",
+        canonicalUrl: "https://share.gmx.io/api/s?id=Card42&amp;page=wrapped",
+        redirectUrl: "https://app.gmx.io/wrapped",
+      },
+    )
+  }
+})
+
+test("Wrapped scores pass from 0 of 5 to 5 of 5 without leading zeros", async () => {
+  for (const [score, expected] of [
+    ["0-5", "0-5"],
+    ["5-5", "5-5"],
+    ["03-05", "3-5"],
+  ]) {
+    assertPage(await renderShare({ page: "wrapped", score }), {
+      seo: WRAPPED,
+      canonicalUrl: `https://share.gmx.io/api/s?page=wrapped&amp;score=${expected}`,
+      redirectUrl: `https://app.gmx.io/wrapped?score=${expected}`,
+    })
+  }
+})
+
+test("Trade and Rewards links ignore Wrapped card, score and trader type", async () => {
+  for (const [page, redirectUrl, canonicalUrl] of [
+    [
+      undefined,
+      "https://app.gmx.io/#/trade?ref=MiXeD_Code",
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code",
+    ],
+    [
+      "rewards",
+      "https://gmx.io/rewards?ref=MiXeD_Code",
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=rewards",
+    ],
+  ]) {
+    const response = await renderShare({
+      id: "Card42",
+      ref: "MiXeD_Code",
+      page,
+      card: "closing",
+      score: "3-5",
+      type: "nightOwl",
+    })
+    assertPage(response, {
+      seo: page ? REWARDS : TRADE,
+      imageUrl: UPLOADED_IMAGE,
+      imageType: "image/jpeg",
+      imageAlt: page ? "GMX Rewards referral card" : "GMX trading share card",
+      canonicalUrl,
+      redirectUrl,
+    })
+  }
+})
+
 test("existing image links and unknown or ambiguous pages retain Trade behavior", async () => {
   for (const page of [
     undefined,
@@ -166,6 +275,8 @@ test("existing image links and unknown or ambiguous pages retain Trade behavior"
     "rewards ",
     "Wrapped",
     "wrapped ",
+    "constructor",
+    "__proto__",
     ["rewards"],
     ["wrapped"],
     ["rewards", "rewards"],
