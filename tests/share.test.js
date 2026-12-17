@@ -16,6 +16,30 @@ const REWARDS = {
   shortDescription:
     "Your trading fees come back in esGMX and GT. Every 1x returns 12% of your fees.",
 }
+const WRAPPED = {
+  title: "GMX Wrapped 2026: My year of trading on GMX",
+  description:
+    "See how my 2026 on GMX went, then open your own GMX Wrapped 2026.",
+}
+const PAGES = {
+  Trade: {
+    seo: TRADE,
+    imageAlt: "GMX trading share card",
+    destination: "https://app.gmx.io/#/trade",
+  },
+  Rewards: {
+    page: "rewards",
+    seo: REWARDS,
+    imageAlt: "GMX Rewards referral card",
+    destination: "https://gmx.io/rewards",
+  },
+  Wrapped: {
+    page: "wrapped",
+    seo: WRAPPED,
+    imageAlt: "GMX Wrapped 2026 card",
+    destination: "https://app.gmx.io/wrapped",
+  },
+}
 const FALLBACK_IMAGE = "https://gmx.io/og.png"
 const UPLOADED_IMAGE =
   "https://res.cloudinary.com/gmx/image/upload/gmx/Card42.jpg"
@@ -29,7 +53,7 @@ async function renderShare(query, headers = {}) {
 function assertPage(
   response,
   {
-    rewards = false,
+    seo = TRADE,
     imageUrl = FALLBACK_IMAGE,
     imageType = "image/png",
     imageAlt = "GMX decentralized perpetual exchange",
@@ -58,7 +82,6 @@ function assertPage(
     metadata.set(name, tag.match(/content="([^"]*)"/)?.[1])
   }
 
-  const seo = rewards ? REWARDS : TRADE
   assert.equal(head.match(/<title>(.*?)<\/title>/)?.[1], seo.title)
   const expected = {
     title: seo.title,
@@ -98,7 +121,10 @@ function assertPage(
   })
   assert.equal(scheduled, true)
   assert.equal(window.location.href, redirectUrl)
-  assert.equal(html.match(/<noscript>\s*<a href="([^"]+)"/)?.[1], redirectUrl)
+  assert.equal(
+    html.match(/<noscript>\s*<a href="([^"]+)"/)?.[1],
+    redirectUrl.replace(/&/g, "&amp;"),
+  )
 }
 
 test("Rewards image links expose the approved copy and referral in raw HTML", async () => {
@@ -108,7 +134,7 @@ test("Rewards image links expose the approved copy and referral in raw HTML", as
     page: "rewards",
   })
   assertPage(response, {
-    rewards: true,
+    seo: REWARDS,
     imageUrl: UPLOADED_IMAGE,
     imageType: "image/jpeg",
     imageAlt: "GMX Rewards referral card",
@@ -118,15 +144,178 @@ test("Rewards image links expose the approved copy and referral in raw HTML", as
   })
 })
 
+test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped page with the referral", async () => {
+  const response = await renderShare({
+    id: "Card42",
+    ref: "MiXeD_Code",
+    page: "wrapped",
+  })
+  assertPage(response, {
+    seo: WRAPPED,
+    imageUrl: UPLOADED_IMAGE,
+    imageType: "image/jpeg",
+    imageAlt: "GMX Wrapped 2026 card",
+    canonicalUrl:
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=wrapped",
+    redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
+  })
+})
+
+test("Wrapped dare links pass the shared card, guess score, trader type and utm_source to the Wrapped page", async () => {
+  const response = await renderShare({
+    id: "Card42",
+    ref: "MiXeD_Code",
+    page: "wrapped",
+    card: "closing",
+    score: "3-5",
+    type: "nightOwl",
+    utm_source: "wrapped2026",
+  })
+  assertPage(response, {
+    seo: WRAPPED,
+    imageUrl: UPLOADED_IMAGE,
+    imageType: "image/jpeg",
+    imageAlt: "GMX Wrapped 2026 card",
+    canonicalUrl:
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=wrapped&amp;card=closing&amp;score=3-5&amp;type=nightOwl",
+    redirectUrl:
+      "https://app.gmx.io/wrapped?ref=MiXeD_Code&card=closing&score=3-5&type=nightOwl&utm_source=wrapped2026",
+  })
+})
+
+test("Wrapped links forward utm_source only when it is exactly wrapped2026", async () => {
+  for (const utm_source of [
+    "Wrapped2026",
+    "wrapped2026 ",
+    "wrapped2026\n",
+    "wrapped2027",
+    "wrapped",
+    "",
+    ["wrapped2026"],
+    ["wrapped2026", "wrapped2026"],
+    { value: "wrapped2026" },
+  ]) {
+    assertPage(
+      await renderShare({ ref: "MiXeD_Code", page: "wrapped", utm_source }),
+      {
+        seo: WRAPPED,
+        canonicalUrl:
+          "https://share.gmx.io/api/s?ref=MiXeD_Code&amp;page=wrapped",
+        redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
+      },
+    )
+  }
+  assertPage(
+    await renderShare({ page: "wrapped", utm_source: "wrapped2026" }),
+    {
+      seo: WRAPPED,
+      canonicalUrl: "https://share.gmx.io/api/s?page=wrapped",
+      redirectUrl: "https://app.gmx.io/wrapped?utm_source=wrapped2026",
+    },
+  )
+})
+
+test("Wrapped links drop unusable cards, scores and trader types", async () => {
+  for (const [value, score] of [
+    [undefined, undefined],
+    ["", ""],
+    [null, null],
+    [["closing"], ["3-5"]],
+    [
+      ["closing", "volume"],
+      ["3-5", "1-5"],
+    ],
+    [{}, {}],
+    [42, 35],
+    ["Night Owl", "6-5"],
+    ["win-rate", "3-0"],
+    ["closing\n", "3-5\n"],
+    ["closing<script>", "3 of 5"],
+    ["a".repeat(33), "6-6"],
+    ["closing&ref=EVIL", "3-5&ref=EVIL"],
+  ]) {
+    assertPage(
+      await renderShare({
+        id: "Card42",
+        page: "wrapped",
+        card: value,
+        score,
+        type: value,
+      }),
+      {
+        seo: WRAPPED,
+        imageUrl: UPLOADED_IMAGE,
+        imageType: "image/jpeg",
+        imageAlt: "GMX Wrapped 2026 card",
+        canonicalUrl: "https://share.gmx.io/api/s?id=Card42&amp;page=wrapped",
+        redirectUrl: "https://app.gmx.io/wrapped",
+      },
+    )
+  }
+})
+
+test("Wrapped scores pass from 0 of 5 to 5 of 5 without leading zeros", async () => {
+  for (const [score, expected] of [
+    ["0-5", "0-5"],
+    ["5-5", "5-5"],
+    ["03-05", "3-5"],
+  ]) {
+    assertPage(await renderShare({ page: "wrapped", score }), {
+      seo: WRAPPED,
+      canonicalUrl: `https://share.gmx.io/api/s?page=wrapped&amp;score=${expected}`,
+      redirectUrl: `https://app.gmx.io/wrapped?score=${expected}`,
+    })
+  }
+})
+
+test("Trade and Rewards links ignore Wrapped card, score, trader type and utm_source", async () => {
+  for (const [page, redirectUrl, canonicalUrl] of [
+    [
+      undefined,
+      "https://app.gmx.io/#/trade?ref=MiXeD_Code",
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code",
+    ],
+    [
+      "rewards",
+      "https://gmx.io/rewards?ref=MiXeD_Code",
+      "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=rewards",
+    ],
+  ]) {
+    const response = await renderShare({
+      id: "Card42",
+      ref: "MiXeD_Code",
+      page,
+      card: "closing",
+      score: "3-5",
+      type: "nightOwl",
+      utm_source: "wrapped2026",
+    })
+    assertPage(response, {
+      seo: page ? REWARDS : TRADE,
+      imageUrl: UPLOADED_IMAGE,
+      imageType: "image/jpeg",
+      imageAlt: page ? "GMX Rewards referral card" : "GMX trading share card",
+      canonicalUrl,
+      redirectUrl,
+    })
+  }
+})
+
 test("existing image links and unknown or ambiguous pages retain Trade behavior", async () => {
   for (const page of [
     undefined,
     "unknown",
     "Rewards",
     "rewards ",
+    "Wrapped",
+    "wrapped ",
+    "constructor",
+    "__proto__",
     ["rewards"],
+    ["wrapped"],
     ["rewards", "rewards"],
     ["rewards", "trade"],
+    ["wrapped", "rewards"],
     { value: "rewards" },
     42,
     null,
@@ -146,13 +335,12 @@ test("existing image links and unknown or ambiguous pages retain Trade behavior"
   }
 })
 
-for (const rewards of [false, true]) {
-  const page = rewards ? "rewards" : undefined
-  const destination = rewards
-    ? "https://gmx.io/rewards"
-    : "https://app.gmx.io/#/trade"
+for (const [name, { page, seo, imageAlt, destination }] of Object.entries(
+  PAGES,
+)) {
+  const pageQuery = page ? `page=${page}` : ""
 
-  test(`${rewards ? "Rewards" : "Trade"} uses the PNG fallback for every unusable ID`, async () => {
+  test(`${name} uses the PNG fallback for every unusable ID`, async () => {
     for (const id of [
       undefined,
       "",
@@ -166,16 +354,16 @@ for (const rewards of [false, true]) {
       "_-/<>?\"'& \n",
     ]) {
       assertPage(await renderShare({ id, page, ref: "MiXeD_Code" }), {
-        rewards,
-        canonicalUrl: rewards
-          ? "https://share.gmx.io/api/s?ref=MiXeD_Code&amp;page=rewards"
-          : "https://share.gmx.io/api/s?ref=MiXeD_Code",
+        seo,
+        canonicalUrl: `https://share.gmx.io/api/s?ref=MiXeD_Code${
+          pageQuery && `&amp;${pageQuery}`
+        }`,
         redirectUrl: `${destination}?ref=MiXeD_Code`,
       })
     }
   })
 
-  test(`${rewards ? "Rewards" : "Trade"} omits unusable referral parameters with and without images`, async () => {
+  test(`${name} omits unusable referral parameters with and without images`, async () => {
     for (const ref of [
       undefined,
       "",
@@ -190,23 +378,13 @@ for (const rewards of [false, true]) {
     ]) {
       for (const id of [undefined, "Card42"]) {
         assertPage(await renderShare({ id, ref, page }), {
-          rewards,
+          seo,
           ...(id
-            ? {
-                imageUrl: UPLOADED_IMAGE,
-                imageType: "image/jpeg",
-                imageAlt: rewards
-                  ? "GMX Rewards referral card"
-                  : "GMX trading share card",
-              }
+            ? { imageUrl: UPLOADED_IMAGE, imageType: "image/jpeg", imageAlt }
             : {}),
           canonicalUrl: id
-            ? rewards
-              ? "https://share.gmx.io/api/s?id=Card42&amp;page=rewards"
-              : "https://share.gmx.io/api/s?id=Card42"
-            : rewards
-              ? "https://share.gmx.io/api/s?page=rewards"
-              : "https://share.gmx.io/api/s",
+            ? `https://share.gmx.io/api/s?id=Card42${pageQuery && `&amp;${pageQuery}`}`
+            : `https://share.gmx.io/api/s${pageQuery && `?${pageQuery}`}`,
           redirectUrl: destination,
         })
       }
@@ -249,7 +427,7 @@ test("crawler metadata is public even with an unrelated Origin", async () => {
       { origin: "https://crawler.example" },
     ),
     {
-      rewards: true,
+      seo: REWARDS,
       canonicalUrl: "https://share.gmx.io/api/s?page=rewards",
       redirectUrl: "https://gmx.io/rewards",
     },
