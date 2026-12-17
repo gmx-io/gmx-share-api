@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import test from "node:test"
+import test, { afterEach } from "node:test"
 import { runInNewContext } from "node:vm"
 import share from "../api/s.js"
 import { createResponse } from "./helpers/response.js"
@@ -159,6 +159,95 @@ test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped pa
       "https://share.gmx.io/api/s?id=Card42&amp;ref=MiXeD_Code&amp;page=wrapped",
     redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
   })
+})
+
+const R2_ID = "r2j0123456789abcdef0123456789abcdef"
+const R2_PNG_ID = "r20123456789abcdef0123456789abcdef"
+
+function setR2PublicUrl(value) {
+  if (value === undefined) delete process.env.R2_PUBLIC_URL
+  else process.env.R2_PUBLIC_URL = value
+}
+const originalR2PublicUrl = process.env.R2_PUBLIC_URL
+afterEach(() => setR2PublicUrl(originalR2PublicUrl))
+
+test("R2 links preview new uploads as JPEG and older ones as PNG on every page", async () => {
+  setR2PublicUrl("https://images.example.com")
+  for (const [id, extension, imageType] of [
+    [R2_ID, "jpg", "image/jpeg"],
+    [R2_PNG_ID, "png", "image/png"],
+  ]) {
+    for (const { page, seo, imageAlt, destination } of Object.values(PAGES)) {
+      assertPage(await renderShare({ id, ref: "MiXeD_Code", page }), {
+        seo,
+        imageUrl: `https://images.example.com/gmx/${id}.${extension}`,
+        imageType,
+        imageAlt,
+        canonicalUrl: `https://share.gmx.io/api/s?id=${id}&amp;ref=MiXeD_Code${
+          page ? `&amp;page=${page}` : ""
+        }`,
+        redirectUrl: `${destination}?ref=MiXeD_Code`,
+      })
+    }
+  }
+})
+
+test("R2 links keep their copy and redirect when R2_PUBLIC_URL is unusable", async (t) => {
+  t.mock.method(console, "error", () => {})
+  for (const value of [
+    undefined,
+    "",
+    "images.example.com",
+    "http://images.example.com",
+    "https://images.example.com/gmx",
+  ]) {
+    setR2PublicUrl(value)
+    for (const { page, seo, destination } of Object.values(PAGES)) {
+      assertPage(await renderShare({ id: R2_ID, ref: "MiXeD_Code", page }), {
+        seo,
+        canonicalUrl: `https://share.gmx.io/api/s?id=${R2_ID}&amp;ref=MiXeD_Code${
+          page ? `&amp;page=${page}` : ""
+        }`,
+        redirectUrl: `${destination}?ref=MiXeD_Code`,
+      })
+    }
+  }
+})
+
+test("legacy IDs use LEGACY_IMAGE_BASE_URL when it is set", async (t) => {
+  const original = process.env.LEGACY_IMAGE_BASE_URL
+  t.after(() => {
+    if (original === undefined) delete process.env.LEGACY_IMAGE_BASE_URL
+    else process.env.LEGACY_IMAGE_BASE_URL = original
+  })
+  process.env.LEGACY_IMAGE_BASE_URL = "https://legacy.example.com/cards/"
+  const { body } = await renderShare({ id: "Card42" })
+  assert.ok(
+    body.includes(
+      'property="og:image" content="https://legacy.example.com/cards/Card42.jpg"',
+    ),
+  )
+})
+
+test("IDs that only resemble R2 IDs keep the legacy image", async () => {
+  setR2PublicUrl("https://images.example.com")
+  for (const id of [
+    "r2abc",
+    ...[R2_ID, R2_PNG_ID].flatMap((r2Id) => [
+      r2Id.slice(0, -1),
+      `${r2Id}0`,
+      `x${r2Id}`,
+      r2Id.toUpperCase(),
+    ]),
+  ]) {
+    const { body } = await renderShare({ id })
+    assert.ok(
+      body.includes(
+        `property="og:image" content="https://res.cloudinary.com/gmx/image/upload/gmx/${id}.jpg"`,
+      ),
+      id,
+    )
+  }
 })
 
 test("Wrapped dare links pass the shared card, guess score, trader type and utm_source to the Wrapped page", async () => {

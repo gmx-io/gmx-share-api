@@ -6,6 +6,7 @@ import {
   sanitizeScore,
   sanitizeWrappedKey,
 } from "../utils/sanitizeInput.js"
+import { getImageUrl } from "../utils/imageStorage.js"
 
 const TRADE_PAGE = {
   seo: {
@@ -51,6 +52,16 @@ const PAGES = {
   },
 }
 
+// a bad R2_PUBLIC_URL must not take the copy and the redirect down with the image
+function getCardImageUrl(id) {
+  try {
+    return getImageUrl(id)
+  } catch (error) {
+    console.error("Share image URL unavailable", error.message)
+    return undefined
+  }
+}
+
 function handler(req, res) {
   const query = req.query ?? {}
   const id = sanitizeId(query.id)
@@ -62,11 +73,12 @@ function handler(req, res) {
   const page = pageName ? PAGES[pageName] : TRADE_PAGE
   const { seo } = page
   const shortDescription = seo.shortDescription ?? seo.description
-  const imageUrl = id
-    ? `https://res.cloudinary.com/gmx/image/upload/gmx/${id}.jpg`
-    : "https://gmx.io/og.png"
-  const imageType = id ? "image/jpeg" : "image/png"
-  const imageAlt = id ? page.imageAlt : "GMX decentralized perpetual exchange"
+  const cardImageUrl = id ? getCardImageUrl(id) : undefined
+  const imageUrl = cardImageUrl ?? "https://gmx.io/og.png"
+  const imageType = imageUrl.endsWith(".jpg") ? "image/jpeg" : "image/png"
+  const imageAlt = cardImageUrl
+    ? page.imageAlt
+    : "GMX decentralized perpetual exchange"
   const shareUrl = new URL("https://share.gmx.io/api/s")
   if (id) shareUrl.searchParams.set("id", id)
   if (ref) shareUrl.searchParams.set("ref", ref)
