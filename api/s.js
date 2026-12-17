@@ -6,6 +6,7 @@ import {
   sanitizeScore,
   sanitizeWrappedKey,
 } from "../utils/sanitizeInput.js"
+import { getImageUrl, isR2Image } from "../utils/imageStorage.js"
 
 const TRADE_PAGE = {
   seo: {
@@ -62,10 +63,8 @@ function handler(req, res) {
   const page = pageName ? PAGES[pageName] : TRADE_PAGE
   const { seo } = page
   const shortDescription = seo.shortDescription ?? seo.description
-  const imageUrl = id
-    ? `https://res.cloudinary.com/gmx/image/upload/gmx/${id}.jpg`
-    : "https://gmx.io/og.png"
-  const imageType = id ? "image/jpeg" : "image/png"
+  const imageUrl = id ? getImageUrl(id) : "https://gmx.io/og.png"
+  const imageType = id && !isR2Image(id) ? "image/jpeg" : "image/png"
   const imageAlt = id ? page.imageAlt : "GMX decentralized perpetual exchange"
   const shareUrl = new URL("https://share.gmx.io/api/s")
   if (id) shareUrl.searchParams.set("id", id)
