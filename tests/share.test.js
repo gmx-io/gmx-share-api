@@ -236,6 +236,7 @@ test("IDs that only resemble R2 IDs keep the legacy image", async () => {
     ...[R2_ID, R2_PNG_ID].flatMap((r2Id) => [
       r2Id.slice(0, -1),
       `${r2Id}0`,
+      `x${r2Id}`,
       r2Id.toUpperCase(),
     ]),
   ]) {

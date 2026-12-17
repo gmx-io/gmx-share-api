@@ -53,7 +53,13 @@ test("uploaded cards resolve to stored JPEG bytes in every preview", async (t) =
     },
   )
   for (const format of ["png", "jpeg", "webp"]) {
-    const body = await fixture().toFormat(format).toBuffer()
+    const body = Buffer.concat([
+      await fixture()
+        .withExif({ IFD0: { Copyright: "private" } })
+        .toFormat(format)
+        .toBuffer(),
+      Buffer.from("trailing"),
+    ])
     const response = await request(body)
     assert.equal(response.statusCode, 200)
     const result = JSON.parse(response.body)
@@ -62,7 +68,10 @@ test("uploaded cards resolve to stored JPEG bytes in every preview", async (t) =
     assert.equal(stored.Bucket, "cards")
     assert.equal(stored.ContentType, "image/jpeg")
     assert.equal(stored.CacheControl, "public, max-age=31536000, immutable")
-    assert.equal((await sharp(stored.Body).metadata()).format, "jpeg")
+    const metadata = await sharp(stored.Body).metadata()
+    assert.equal(metadata.format, "jpeg")
+    assert.equal(metadata.exif, undefined)
+    assert.equal(stored.Body.includes("trailing"), false)
     assert.ok(Math.abs(result.version - Date.now() / 1000) < 60)
     const decoded = await sharp(stored.Body)
       .raw()
@@ -170,6 +179,7 @@ test("invalid and oversized uploads cannot persist objects", async (t) => {
     .jpeg({ quality: 40 })
     .toBuffer()
   assert.ok(incompressible.length < 2 * 1024 * 1024)
+  const truncated = (await noise(920, 480).jpeg().toBuffer()).subarray(0, 50000)
   for (const [body, method, status] of [
     [Buffer.from("bad"), "GET", 405],
     [undefined, "POST", 400],
@@ -177,6 +187,7 @@ test("invalid and oversized uploads cannot persist objects", async (t) => {
     [{ image: "bad" }, "POST", 400],
     [imagePath, "POST", 400],
     [Buffer.from("bad"), "POST", 400],
+    [truncated, "POST", 400],
     [Buffer.alloc(2 * 1024 * 1024 + 1), "POST", 413],
     [hugeImage, "POST", 400],
     [animated, "POST", 415],
