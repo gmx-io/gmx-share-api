@@ -161,6 +161,24 @@ test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped pa
   })
 })
 
+test("Wrapped links with an R2 image ID preview the stored PNG", async (t) => {
+  const original = process.env.R2_PUBLIC_URL
+  process.env.R2_PUBLIC_URL = "https://images.example.com"
+  t.after(() => {
+    if (original === undefined) delete process.env.R2_PUBLIC_URL
+    else process.env.R2_PUBLIC_URL = original
+  })
+  const id = "r20123456789abcdef0123456789abcdef"
+  assertPage(await renderShare({ id, ref: "MiXeD_Code", page: "wrapped" }), {
+    seo: WRAPPED,
+    imageUrl: `https://images.example.com/gmx/${id}.png`,
+    imageType: "image/png",
+    imageAlt: "GMX Wrapped 2026 card",
+    canonicalUrl: `https://share.gmx.io/api/s?id=${id}&amp;ref=MiXeD_Code&amp;page=wrapped`,
+    redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
+  })
+})
+
 test("Wrapped dare links pass the shared card, guess score, trader type and utm_source to the Wrapped page", async () => {
   const response = await renderShare({
     id: "Card42",
