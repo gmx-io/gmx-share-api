@@ -207,6 +207,21 @@ test("R2 links keep their copy and redirect when R2_PUBLIC_URL is unusable", asy
   }
 })
 
+test("legacy IDs use LEGACY_IMAGE_BASE_URL when it is set", async (t) => {
+  const original = process.env.LEGACY_IMAGE_BASE_URL
+  t.after(() => {
+    if (original === undefined) delete process.env.LEGACY_IMAGE_BASE_URL
+    else process.env.LEGACY_IMAGE_BASE_URL = original
+  })
+  process.env.LEGACY_IMAGE_BASE_URL = "https://legacy.example.com/cards/"
+  const { body } = await renderShare({ id: "Card42" })
+  assert.ok(
+    body.includes(
+      'property="og:image" content="https://legacy.example.com/cards/Card42.jpg"',
+    ),
+  )
+})
+
 test("IDs that only resemble R2 IDs keep the legacy image", async () => {
   setR2PublicUrl("https://images.example.com")
   for (const id of [

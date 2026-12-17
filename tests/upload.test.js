@@ -1,4 +1,9 @@
 import assert from "node:assert/strict"
+import { randomBytes } from "node:crypto"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { inspect } from "node:util"
 import test, { beforeEach } from "node:test"
 import sharp from "sharp"
 import { S3Client } from "@aws-sdk/client-s3"
@@ -37,9 +42,16 @@ async function request(body, method = "POST") {
 
 test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews", async (t) => {
   const objects = new Map()
-  t.mock.method(S3Client.prototype, "send", async ({ input }) => {
-    objects.set(input.Key, input)
-  })
+  t.mock.method(
+    S3Client.prototype,
+    "send",
+    async function ({ input }, { abortSignal }) {
+      const { hostname } = await this.config.endpoint()
+      assert.equal(hostname, `${"a".repeat(32)}.r2.cloudflarestorage.com`)
+      assert.ok(abortSignal instanceof AbortSignal)
+      objects.set(input.Key, input)
+    },
+  )
   for (const format of ["png", "jpeg", "webp"]) {
     const body = await fixture().toFormat(format).toBuffer()
     const response = await request(body)
@@ -49,6 +61,9 @@ test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews",
     const stored = objects.get(new URL(result.image).pathname.slice(1))
     assert.equal(stored.Bucket, "cards")
     assert.equal(stored.ContentType, "image/png")
+    assert.equal(stored.CacheControl, "public, max-age=31536000, immutable")
+    assert.equal((await sharp(stored.Body).metadata()).format, "png")
+    assert.ok(Math.abs(result.version - Date.now() / 1000) < 60)
     const decoded = await sharp(stored.Body)
       .raw()
       .toBuffer({ resolveWithObject: true })
@@ -74,20 +89,42 @@ test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews",
   assert.equal(objects.size, 3)
 })
 
+function noise(width, height, strength = 255) {
+  const pixels = randomBytes(width * height * 3).map((byte) => byte % strength)
+  return sharp(Buffer.from(pixels), { raw: { width, height, channels: 3 } })
+}
+
 test("invalid and oversized uploads cannot persist objects", async (t) => {
   let stored = 0
   t.mock.method(S3Client.prototype, "send", async () => {
     stored++
   })
   const hugeImage = await fixture(2001, 2000).png().toBuffer()
+  const dir = await mkdtemp(join(tmpdir(), "share-upload-"))
+  t.after(() => rm(dir, { recursive: true }))
+  const imagePath = join(dir, "card.png")
+  await fixture().png().toFile(imagePath)
+  const animated = await sharp(
+    [await fixture().png().toBuffer(), await noise(920, 480).png().toBuffer()],
+    { join: { animated: true } },
+  )
+    .webp()
+    .toBuffer()
+  const incompressible = await noise(2000, 1900)
+    .jpeg({ quality: 40 })
+    .toBuffer()
+  assert.ok(incompressible.length < 2 * 1024 * 1024)
   for (const [body, method, status] of [
     [Buffer.from("bad"), "GET", 405],
     [undefined, "POST", 400],
     [Buffer.alloc(0), "POST", 400],
     [{ image: "bad" }, "POST", 400],
+    [imagePath, "POST", 400],
     [Buffer.from("bad"), "POST", 400],
     [Buffer.alloc(2 * 1024 * 1024 + 1), "POST", 413],
     [hugeImage, "POST", 400],
+    [animated, "POST", 415],
+    [incompressible, "POST", 413],
     [
       Buffer.from(
         '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
@@ -103,8 +140,27 @@ test("invalid and oversized uploads cannot persist objects", async (t) => {
   assert.equal(stored, 0)
 })
 
-test("storage failures never return a usable share ID or disclose credentials", async (t) => {
+test("a missing R2 setting rejects the upload before anything is sent", async (t) => {
   t.mock.method(console, "error", () => {})
+  const send = t.mock.method(S3Client.prototype, "send", async () => {})
+  const body = await fixture().png().toBuffer()
+  for (const name of [
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+    "R2_PUBLIC_URL",
+  ]) {
+    const value = process.env[name]
+    delete process.env[name]
+    assert.equal((await request(body)).statusCode, 503, name)
+    process.env[name] = value
+  }
+  assert.equal(send.mock.callCount(), 0)
+})
+
+test("storage failures never return a usable share ID or disclose credentials", async (t) => {
+  const log = t.mock.method(console, "error", () => {})
   t.mock.method(S3Client.prototype, "send", async () => {
     throw new Error("private-test-value")
   })
@@ -112,4 +168,9 @@ test("storage failures never return a usable share ID or disclose credentials", 
   const response = await request(body)
   assert.equal(response.statusCode, 503)
   assert.equal(response.body, "Image storage unavailable")
+  assert.equal(log.mock.callCount(), 1)
+  assert.doesNotMatch(
+    inspect(log.mock.calls[0].arguments),
+    /private-test-value/,
+  )
 })
