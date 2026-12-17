@@ -161,7 +161,8 @@ test("Wrapped image links expose the Wrapped copy and redirect to the Wrapped pa
   })
 })
 
-const R2_ID = "r20123456789abcdef0123456789abcdef"
+const R2_ID = "r2j0123456789abcdef0123456789abcdef"
+const R2_PNG_ID = "r20123456789abcdef0123456789abcdef"
 
 function setR2PublicUrl(value) {
   if (value === undefined) delete process.env.R2_PUBLIC_URL
@@ -170,19 +171,25 @@ function setR2PublicUrl(value) {
 const originalR2PublicUrl = process.env.R2_PUBLIC_URL
 afterEach(() => setR2PublicUrl(originalR2PublicUrl))
 
-test("Wrapped links with an R2 image ID preview the stored PNG", async () => {
+test("R2 links preview new uploads as JPEG and older ones as PNG on every page", async () => {
   setR2PublicUrl("https://images.example.com")
-  assertPage(
-    await renderShare({ id: R2_ID, ref: "MiXeD_Code", page: "wrapped" }),
-    {
-      seo: WRAPPED,
-      imageUrl: `https://images.example.com/gmx/${R2_ID}.png`,
-      imageType: "image/png",
-      imageAlt: "GMX Wrapped 2026 card",
-      canonicalUrl: `https://share.gmx.io/api/s?id=${R2_ID}&amp;ref=MiXeD_Code&amp;page=wrapped`,
-      redirectUrl: "https://app.gmx.io/wrapped?ref=MiXeD_Code",
-    },
-  )
+  for (const [id, extension, imageType] of [
+    [R2_ID, "jpg", "image/jpeg"],
+    [R2_PNG_ID, "png", "image/png"],
+  ]) {
+    for (const { page, seo, imageAlt, destination } of Object.values(PAGES)) {
+      assertPage(await renderShare({ id, ref: "MiXeD_Code", page }), {
+        seo,
+        imageUrl: `https://images.example.com/gmx/${id}.${extension}`,
+        imageType,
+        imageAlt,
+        canonicalUrl: `https://share.gmx.io/api/s?id=${id}&amp;ref=MiXeD_Code${
+          page ? `&amp;page=${page}` : ""
+        }`,
+        redirectUrl: `${destination}?ref=MiXeD_Code`,
+      })
+    }
+  }
 })
 
 test("R2 links keep their copy and redirect when R2_PUBLIC_URL is unusable", async (t) => {
@@ -226,9 +233,11 @@ test("IDs that only resemble R2 IDs keep the legacy image", async () => {
   setR2PublicUrl("https://images.example.com")
   for (const id of [
     "r2abc",
-    R2_ID.slice(0, -1),
-    `${R2_ID}0`,
-    R2_ID.toUpperCase(),
+    ...[R2_ID, R2_PNG_ID].flatMap((r2Id) => [
+      r2Id.slice(0, -1),
+      `${r2Id}0`,
+      r2Id.toUpperCase(),
+    ]),
   ]) {
     const { body } = await renderShare({ id })
     assert.ok(

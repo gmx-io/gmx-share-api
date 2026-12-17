@@ -30,7 +30,12 @@ async function handler(req, res) {
     ) {
       return res.status(415).end("Expected a static PNG, JPEG, or WebP image")
     }
-    image = await decoder.png().toBuffer()
+    // black matches the app's own canvas JPEG export
+    image = await decoder
+      .flatten({ background: "#000000" })
+      // no mozjpeg: its deringing garbles blocks of the cards' QR codes
+      .jpeg({ quality: 95 })
+      .toBuffer()
   } catch {
     return res.status(400).end("Invalid image")
   }

@@ -1,12 +1,16 @@
 import { randomBytes } from "node:crypto"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 
-export function isR2Image(id) {
-  return /^r2[0-9a-f]{32}$/.test(id)
+// new uploads are JPEGs with r2j IDs; r2 IDs are PNGs stored before that
+function getR2Key(id) {
+  if (/^r2j[0-9a-f]{32}$/.test(id)) return `gmx/${id}.jpg`
+  if (/^r2[0-9a-f]{32}$/.test(id)) return `gmx/${id}.png`
+  return undefined
 }
 
 export function getImageUrl(id) {
-  if (!isR2Image(id)) {
+  const r2Key = getR2Key(id)
+  if (!r2Key) {
     const base =
       process.env.LEGACY_IMAGE_BASE_URL ||
       "https://res.cloudinary.com/gmx/image/upload/gmx"
@@ -24,7 +28,7 @@ export function getImageUrl(id) {
   ) {
     throw new Error("Invalid R2_PUBLIC_URL")
   }
-  return `${base.origin}/gmx/${id}.png`
+  return `${base.origin}/${r2Key}`
 }
 
 export async function storeImage(image) {
@@ -39,7 +43,7 @@ export async function storeImage(image) {
     throw new Error("Missing R2 configuration")
   }
 
-  const id = `r2${randomBytes(16).toString("hex")}`
+  const id = `r2j${randomBytes(16).toString("hex")}`
   const url = getImageUrl(id)
   const client = new S3Client({
     region: "auto",
@@ -54,9 +58,9 @@ export async function storeImage(image) {
     await client.send(
       new PutObjectCommand({
         Bucket: R2_BUCKET,
-        Key: `gmx/${id}.png`,
+        Key: getR2Key(id),
         Body: image,
-        ContentType: "image/png",
+        ContentType: "image/jpeg",
         CacheControl: "public, max-age=31536000, immutable",
       }),
       { abortSignal: AbortSignal.timeout(10000) },

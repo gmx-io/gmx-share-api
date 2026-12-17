@@ -40,7 +40,7 @@ async function request(body, method = "POST") {
   return response
 }
 
-test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews", async (t) => {
+test("uploaded cards resolve to stored JPEG bytes in every preview", async (t) => {
   const objects = new Map()
   t.mock.method(
     S3Client.prototype,
@@ -57,12 +57,12 @@ test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews",
     const response = await request(body)
     assert.equal(response.statusCode, 200)
     const result = JSON.parse(response.body)
-    assert.match(result.id, /^r2[0-9a-f]{32}$/)
+    assert.match(result.id, /^r2j[0-9a-f]{32}$/)
     const stored = objects.get(new URL(result.image).pathname.slice(1))
     assert.equal(stored.Bucket, "cards")
-    assert.equal(stored.ContentType, "image/png")
+    assert.equal(stored.ContentType, "image/jpeg")
     assert.equal(stored.CacheControl, "public, max-age=31536000, immutable")
-    assert.equal((await sharp(stored.Body).metadata()).format, "png")
+    assert.equal((await sharp(stored.Body).metadata()).format, "jpeg")
     assert.ok(Math.abs(result.version - Date.now() / 1000) < 60)
     const decoded = await sharp(stored.Body)
       .raw()
@@ -70,7 +70,7 @@ test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews",
     assert.equal(decoded.info.width, 920)
     assert.equal(decoded.info.height, 480)
     assert.ok(Math.abs(decoded.data[0] - 0x12) <= 3)
-    for (const page of [undefined, "rewards"]) {
+    for (const page of [undefined, "rewards", "wrapped"]) {
       const preview = createResponse()
       await share(
         { query: { id: result.id, page, ref: "MiXeD_Code" } },
@@ -82,7 +82,7 @@ test("uploaded cards resolve to stored PNG bytes in Trade and Rewards previews",
       assert.equal(image, result.image)
       assert.match(
         preview.body,
-        /property="og:image:type" content="image\/png"/,
+        /property="og:image:type" content="image\/jpeg"/,
       )
     }
   }
@@ -93,6 +93,62 @@ function noise(width, height, strength = 255) {
   const pixels = randomBytes(width * height * 3).map((byte) => byte % strength)
   return sharp(Buffer.from(pixels), { raw: { width, height, channels: 3 } })
 }
+
+test("a grainy 1200x630 card is stored under WhatsApp's 600 KB limit", async (t) => {
+  let stored
+  t.mock.method(S3Client.prototype, "send", async ({ input }) => {
+    stored = input.Body
+  })
+  const body = await noise(1200, 630, 24).jpeg({ quality: 95 }).toBuffer()
+  assert.ok((await sharp(body).png().toBuffer()).length > 600 * 1000)
+  assert.equal((await request(body)).statusCode, 200)
+  assert.ok(stored.length < 600 * 1000, `${stored.length} bytes`)
+})
+
+test("QR codes on cards survive re-encoding", async (t) => {
+  let stored
+  t.mock.method(S3Client.prototype, "send", async ({ input }) => {
+    stored = input.Body
+  })
+  const modules = randomBytes(40 * 40).map((byte) => (byte % 2) * 255)
+  const body = await sharp(Buffer.from(modules), {
+    raw: { width: 40, height: 40, channels: 1 },
+  })
+    .resize(200, 200, { kernel: "nearest" })
+    .toColourspace("srgb")
+    .jpeg({ quality: 95 })
+    .toBuffer()
+  assert.equal((await request(body)).statusCode, 200)
+  const [before, after] = await Promise.all(
+    [body, stored].map((image) => sharp(image).raw().toBuffer()),
+  )
+  assert.equal(after.length, before.length)
+  const maxDifference = before.reduce(
+    (max, value, i) => Math.max(max, Math.abs(value - after[i])),
+    0,
+  )
+  assert.ok(maxDifference < 16, `pixels differ by up to ${maxDifference}`)
+})
+
+test("transparent areas are stored as black", async (t) => {
+  let stored
+  t.mock.method(S3Client.prototype, "send", async ({ input }) => {
+    stored = input.Body
+  })
+  const transparent = sharp({
+    create: { width: 64, height: 64, channels: 4, background: "#ffffff00" },
+  })
+  for (const format of ["png", "webp"]) {
+    const body = await transparent.clone().toFormat(format).toBuffer()
+    assert.equal((await request(body)).statusCode, 200)
+    const { channels } = await sharp(stored).stats()
+    assert.equal(channels.length, 3)
+    assert.ok(
+      channels.every(({ max }) => max <= 2),
+      format,
+    )
+  }
+})
 
 test("invalid and oversized uploads cannot persist objects", async (t) => {
   let stored = 0

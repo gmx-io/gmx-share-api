@@ -6,7 +6,7 @@ import {
   sanitizeScore,
   sanitizeWrappedKey,
 } from "../utils/sanitizeInput.js"
-import { getImageUrl, isR2Image } from "../utils/imageStorage.js"
+import { getImageUrl } from "../utils/imageStorage.js"
 
 const TRADE_PAGE = {
   seo: {
@@ -75,7 +75,7 @@ function handler(req, res) {
   const shortDescription = seo.shortDescription ?? seo.description
   const cardImageUrl = id ? getCardImageUrl(id) : undefined
   const imageUrl = cardImageUrl ?? "https://gmx.io/og.png"
-  const imageType = cardImageUrl && !isR2Image(id) ? "image/jpeg" : "image/png"
+  const imageType = imageUrl.endsWith(".jpg") ? "image/jpeg" : "image/png"
   const imageAlt = cardImageUrl
     ? page.imageAlt
     : "GMX decentralized perpetual exchange"
